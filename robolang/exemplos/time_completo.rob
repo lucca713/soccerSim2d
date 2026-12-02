@@ -1,0 +1,54 @@
+# Partida 11 contra 11.
+#
+# Sem 'posicionar', o 'jogar' usa a formacao padrao 4-4-2 pelo numero do
+# robo (tabela FORMACAO_PADRAO em comportamentos.py):
+#     1 goleiro | 2 3 4 5 defesa | 6 7 8 9 meio | 10 11 ataque
+# e ja se posiciona sozinho antes do Kick Off.
+
+goleiro(amarelo, 1)
+conectar(amarelo, 2)
+conectar(amarelo, 3)
+conectar(amarelo, 4)
+conectar(amarelo, 5)
+conectar(amarelo, 6)
+conectar(amarelo, 7)
+conectar(amarelo, 8)
+conectar(amarelo, 9)
+conectar(amarelo, 10)
+conectar(amarelo, 11)
+
+goleiro(azul, 1)
+conectar(azul, 2)
+conectar(azul, 3)
+conectar(azul, 4)
+conectar(azul, 5)
+conectar(azul, 6)
+conectar(azul, 7)
+conectar(azul, 8)
+conectar(azul, 9)
+conectar(azul, 10)
+conectar(azul, 11)
+
+jogar(amarelo, 1)
+jogar(amarelo, 2)
+jogar(amarelo, 3)
+jogar(amarelo, 4)
+jogar(amarelo, 5)
+jogar(amarelo, 6)
+jogar(amarelo, 7)
+jogar(amarelo, 8)
+jogar(amarelo, 9)
+jogar(amarelo, 10)
+jogar(amarelo, 11)
+
+jogar(azul, 1)
+jogar(azul, 2)
+jogar(azul, 3)
+jogar(azul, 4)
+jogar(azul, 5)
+jogar(azul, 6)
+jogar(azul, 7)
+jogar(azul, 8)
+jogar(azul, 9)
+jogar(azul, 10)
+jogar(azul, 11)

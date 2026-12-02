@@ -1,0 +1,48 @@
+# Jogo 5 contra 5 com o comando 'jogar'.
+#
+# 'jogar' faz o robo jogar em time: ele busca a bola quando e o mais
+# perto dela, passa para colegas livres, dribla, chuta ao gol e, sem a
+# bola, volta para a posicao dele (a do 'posicionar'), andando junto com o
+# jogo. O goleiro, com 'jogar', defende o gol.
+#
+# x negativo = campo do proprio time (vale para os dois lados).
+
+# ---- time amarelo: goleiro, 2 defensores, 2 atacantes
+goleiro(amarelo, 1)
+conectar(amarelo, 2)
+conectar(amarelo, 3)
+conectar(amarelo, 4)
+conectar(amarelo, 5)
+
+posicionar(amarelo, 1, -50, 0)
+posicionar(amarelo, 2, -30, -12)
+posicionar(amarelo, 3, -30, 12)
+posicionar(amarelo, 4, -8, -10)
+posicionar(amarelo, 5, -8, 10)
+
+# ---- time azul: mesma formacao
+goleiro(azul, 1)
+conectar(azul, 2)
+conectar(azul, 3)
+conectar(azul, 4)
+conectar(azul, 5)
+
+posicionar(azul, 1, -50, 0)
+posicionar(azul, 2, -30, -12)
+posicionar(azul, 3, -30, 12)
+posicionar(azul, 4, -8, -10)
+posicionar(azul, 5, -8, 10)
+
+aguardar_inicio()
+
+jogar(amarelo, 1)
+jogar(amarelo, 2)
+jogar(amarelo, 3)
+jogar(amarelo, 4)
+jogar(amarelo, 5)
+
+jogar(azul, 1)
+jogar(azul, 2)
+jogar(azul, 3)
+jogar(azul, 4)
+jogar(azul, 5)

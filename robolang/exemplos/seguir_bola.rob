@@ -1,0 +1,7 @@
+# O robo 1 amarelo persegue a bola o tempo todo.
+
+conectar(amarelo, 1)
+posicionar(amarelo, 1, -20, 10)
+
+aguardar_inicio()
+seguir_bola(amarelo, 1)

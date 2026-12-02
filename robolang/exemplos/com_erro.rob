@@ -1,0 +1,4 @@
+# Programa com erro semantico: robo usado antes de conectar.
+
+conectar(amarelo, 1)
+correr(amarelo, 2)

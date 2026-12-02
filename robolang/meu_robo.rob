@@ -1,0 +1,32 @@
+
+#  MEU ROBO - arquivo de treino
+#   python3 robolang.py meu_robo.rob --protocolo
+
+
+# 1. Entra no jogo
+conectar(amarelo, 1)
+
+# 2. Vai para um lugar do campo (x negativo = seu campo)
+posicionar(amarelo, 1, -20, 0)
+
+# 3. Comandos de uma vez so (funcionam antes do Kick Off)
+girar(amarelo, 1, 90)          # gira 90 graus
+esperar(10)                    # espera 1 segundo (10 ciclos)
+girar(amarelo, 1, -90)         # volta
+
+# 4. Espera voce clicar em Referee -> Kick Off no monitor
+aguardar_inicio()
+
+# 5. Laco: corre e gira 3 vezes
+
+repetir 3 {
+    correr(amarelo, 1)
+    esperar(10)
+    girar(amarelo, 1, 120)
+    esperar(5)
+}
+parar(amarelo, 1)
+
+# 6. Agora o robo joga sozinho (troque por seguir_bola, jogar, ...)
+atacar(amarelo, 1)
+girar(amarelo, 1, 120)

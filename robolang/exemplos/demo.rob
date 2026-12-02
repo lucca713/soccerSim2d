@@ -1,0 +1,27 @@
+# Demonstracao: dois times, varios comandos.
+
+conectar(amarelo, 1)
+conectar(amarelo, 2)
+goleiro(azul, 1)
+
+posicionar(amarelo, 1, -10, 0)
+posicionar(amarelo, 2, -20, -15)
+posicionar(azul, 1, -50, 0)   # x negativo = campo do proprio time
+
+aguardar_inicio()
+
+# amarelo 2 corre fazendo uma escada (frente, vira, frente, desvira)
+repetir 3 {
+    correr(amarelo, 2)
+    esperar(10)
+    girar(amarelo, 2, 90)
+    esperar(10)
+    girar(amarelo, 2, -90)
+}
+parar(amarelo, 2)
+
+# amarelo 1 vai atras da bola e chuta pro gol
+atacar(amarelo, 1)
+
+# goleiro azul defende o gol
+defender(azul, 1)

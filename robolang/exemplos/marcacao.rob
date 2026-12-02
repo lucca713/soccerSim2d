@@ -1,0 +1,19 @@
+# Marcacao: o azul 2 marca o atacante amarelo 2.
+# O amarelo 3 so vai ate um ponto do campo e fica olhando a bola.
+
+conectar(amarelo, 2)
+conectar(amarelo, 3)
+goleiro(azul, 1)
+conectar(azul, 2)
+
+posicionar(amarelo, 2, -5, 0)
+posicionar(amarelo, 3, -20, 20)
+posicionar(azul, 1, -50, 0)
+posicionar(azul, 2, -20, 5)
+
+aguardar_inicio()
+
+atacar(amarelo, 2)
+ir_para(amarelo, 3, 10, 15)      # vai ate x = 10, y = 15 (campo do adversario)
+defender(azul, 1)
+marcar(azul, 2, 2)               # marca a camisa 2 do outro time

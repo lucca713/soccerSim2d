@@ -1,0 +1,5 @@
+0,245	Recv amarelo_1: (init amarelo (version 15))
+0,246	Recv amarelo_1: (move -20 0)
+0,247	Recv amarelo_1: (turn 90)
+0,256	Recv amarelo_1: (turn -90)
+0,277	Recv amarelo_1: (bye)

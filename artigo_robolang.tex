@@ -1,0 +1,647 @@
+% =====================================================================
+%  Artigo - RoboLang (modelo IEEE, IEEEtran)
+%  Para usar no Overleaf: New Project -> Upload Project (ou Blank Project)
+%  e cole este arquivo como main.tex. Compilador: pdfLaTeX.
+%  Preencha os campos marcados com "PREENCHER".
+% =====================================================================
+\documentclass[conference]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{cite}
+\usepackage{url}
+
+\renewcommand{\IEEEkeywordsname}{Palavras-chave}
+\renewcommand{\lstlistingname}{Listagem}
+
+% estilo dos trechos de codigo
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  framerule=0.3pt,
+  rulecolor=\color{gray!60},
+  backgroundcolor=\color{gray!6},
+  xleftmargin=2pt, xrightmargin=2pt,
+  aboveskip=4pt, belowskip=4pt,
+  breaklines=true,
+  showstringspaces=false,
+  commentstyle=\color{gray}\itshape,
+}
+\lstdefinelanguage{RoboLang}{
+  morekeywords={repetir},
+  sensitive=true,
+  morecomment=[l]{\#},
+  morecomment=[l]{//},
+}
+
+\begin{document}
+
+\title{RoboLang: uma Linguagem de Domínio Específico e seu Compilador para o RoboCup Soccer Simulation 2D}
+
+\author{\IEEEauthorblockN{PREENCHER: Nome do Autor}
+\IEEEauthorblockA{\textit{PREENCHER: Curso} \\
+\textit{PREENCHER: Instituição}\\
+PREENCHER: Cidade, Brasil \\
+PREENCHER: e-mail}
+}
+
+\maketitle
+
+% =====================================================================
+\begin{abstract}
+Este trabalho apresenta a RoboLang, uma linguagem de domínio específico para
+programar jogadores do RoboCup Soccer Simulation 2D, e o seu compilador. O
+compilador implementa as fases clássicas de análise léxica, análise sintática
+por descida recursiva, análise semântica com tabela de símbolos e geração de
+código intermediário, que é interpretado por um executor que se comunica com o
+servidor \texttt{rcssserver} via UDP. No sentido inverso, um segundo
+analisador, baseado em uma gramática livre de contexto para as
+\emph{S-expressions} do protocolo do servidor, transforma as mensagens
+sensoriais em objetos que alimentam um modelo de mundo com localização por
+marcos do campo. Os testes com o servidor real mostraram que o analisador do
+protocolo reconheceu todas as mensagens recebidas, que a localização obteve
+erro médio de 7\,cm e 0{,}3$^\circ$ e que o sistema controlou 22 jogadores em
+tempo real sem perder ciclos de simulação.
+\end{abstract}
+
+\begin{IEEEkeywords}
+compiladores, linguagem de domínio específico, análise léxica, análise
+sintática, RoboCup, futebol de robôs simulado
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introdução}
+
+A RoboCup é uma iniciativa internacional que usa o futebol de robôs como
+problema de pesquisa em inteligência artificial e robótica. Na categoria
+\emph{Soccer Simulation 2D}, dois times de onze agentes autônomos jogam em um
+campo simulado pelo servidor \texttt{rcssserver}~\cite{noda1998,manual}. Cada
+jogador é um programa cliente independente que recebe informações sensoriais
+(visão, estado do corpo e audição) e responde com comandos de ação, como
+correr, girar e chutar, em ciclos de 100\,ms.
+
+Os comandos e as mensagens do servidor formam uma linguagem textual própria,
+descrita de maneira informal no manual do simulador~\cite{manual}. Programar um
+jogador diretamente nesse protocolo exige lidar com detalhes de baixo nível:
+abrir sockets, formatar comandos, interpretar mensagens aninhadas e respeitar
+as regras de temporização. Ferramentas como o HELIOS Base~\cite{helios}
+oferecem bibliotecas completas, porém extensas e voltadas a programadores
+experientes.
+
+Este trabalho propõe a \textbf{RoboLang}, uma linguagem simples na qual um
+programa descreve o que cada robô deve fazer, por exemplo
+\texttt{jogar(amarelo, 2)}, e um compilador que a traduz para o protocolo do
+servidor. O projeto aplica as técnicas de construção de compiladores nos dois
+sentidos da comunicação:
+\begin{itemize}
+  \item \textbf{escrita}: o compilador da RoboLang (léxico, sintático,
+        semântico e gerador de código) produz comandos do protocolo;
+  \item \textbf{leitura}: um analisador léxico e sintático para as mensagens
+        do servidor reconhece sua estrutura aninhada e a converte em objetos.
+\end{itemize}
+
+O restante do artigo está organizado assim: a Seção~\ref{sec:fund} resume os
+conceitos necessários; a Seção~\ref{sec:metodo} descreve a metodologia e cada
+fase do sistema; a Seção~\ref{sec:result} apresenta os resultados dos testes;
+e a Seção~\ref{sec:concl} traz as conclusões e os trabalhos futuros.
+
+% =====================================================================
+\section{Fundamentação}\label{sec:fund}
+
+\subsection{O protocolo do Soccer Server}
+O cliente conecta-se ao servidor enviando \texttt{(init Time (version 15))}
+para a porta UDP 6000. O servidor responde, a partir de uma nova porta, com o
+lado do campo, o número da camisa e o modo de jogo, por exemplo
+\texttt{(init l 1 before\_kick\_off)}. A partir daí ele envia
+periodicamente~\cite{manual}:
+\begin{itemize}
+  \item \texttt{(sense\_body ...)}: estado do corpo, a cada ciclo;
+  \item \texttt{(see ...)}: objetos visíveis, a cada 150\,ms;
+  \item \texttt{(hear ...)}: mensagens do juiz e de outros jogadores.
+\end{itemize}
+Em cada ciclo o jogador pode executar um único comando principal
+(\texttt{dash}, \texttt{turn}, \texttt{kick}, \texttt{catch} ou
+\texttt{move}), além de comandos simultâneos como \texttt{turn\_neck}.
+
+\subsection{Compiladores}
+Um compilador traduz um programa de uma linguagem-fonte para uma
+linguagem-alvo em fases~\cite{aho}: a análise léxica agrupa caracteres em
+\emph{tokens}; a análise sintática verifica se a sequência de tokens obedece à
+gramática e constrói uma árvore sintática abstrata (AST); a análise semântica
+verifica regras de significado com o auxílio de uma tabela de símbolos; e a
+geração de código produz uma representação intermediária ou final.
+
+\subsection{S-expressions}
+As mensagens do servidor seguem o formato de \emph{S-expressions}, introduzido
+na linguagem Lisp~\cite{mccarthy}: listas delimitadas por parênteses que podem
+conter átomos ou outras listas, em qualquer profundidade. Como o aninhamento
+de parênteses balanceados não é uma linguagem regular, expressões regulares
+não conseguem reconhecê-lo de forma geral. Por isso este trabalho usa uma
+gramática livre de contexto.
+
+% =====================================================================
+\section{Metodologia}\label{sec:metodo}
+
+O sistema foi implementado em Python~3 (cerca de 3\,000 linhas, sem
+bibliotecas externas). A Fig.~\ref{fig:arq} mostra a arquitetura geral. A
+parte superior é o compilador da RoboLang; a parte inferior é o caminho de
+leitura, que vai do servidor até as decisões dos robôs.
+
+\begin{figure*}[!t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  node distance=5mm and 6mm,
+  every node/.style={font=\small},
+  caixa/.style={draw, rounded corners=2pt, align=center, minimum height=10mm,
+                inner sep=4pt, fill=gray!10},
+  servidor/.style={caixa, fill=blue!12},
+  seta/.style={-Stealth, thick}]
+  % linha de cima: compilador da RoboLang
+  \node[caixa] (fonte) {Programa\\\texttt{.rob}};
+  \node[caixa, right=of fonte] (lex) {Análise léxica\\\texttt{lexico.py}};
+  \node[caixa, right=of lex] (sin) {Análise sintática\\\texttt{sintatico.py}};
+  \node[caixa, right=of sin] (sem) {Análise semântica\\\texttt{semantico.py}};
+  \node[caixa, right=of sem] (ger) {Geração de código\\\texttt{gerador.py}};
+  \node[caixa, right=of ger] (exe) {Executor\\\texttt{executor.py}};
+  \node[servidor, right=14mm of exe] (srv) {Servidor\\\texttt{rcssserver}};
+  \draw[seta] (fonte) -- node[above, font=\scriptsize]{texto} (lex);
+  \draw[seta] (lex) -- node[above, font=\scriptsize]{tokens} (sin);
+  \draw[seta] (sin) -- node[above, font=\scriptsize]{AST} (sem);
+  \draw[seta] (sem) -- node[above, font=\scriptsize]{AST} (ger);
+  \draw[seta] (ger) -- node[above, font=\scriptsize]{código} (exe);
+  \draw[seta] (exe) -- node[above, font=\scriptsize]{UDP}
+                       node[below, font=\scriptsize]{\texttt{(dash 100)}} (srv);
+  % linha de baixo: leitura do protocolo
+  \node[caixa, below=14mm of srv] (prot) {Parser do protocolo\\\texttt{protocolo.py}};
+  \node[caixa, left=of prot] (msg) {Interpretação\\\texttt{mensagens.py}};
+  \node[caixa, left=of msg] (mundo) {Modelo de mundo\\\texttt{mundo.py}};
+  \node[caixa, left=of mundo] (comp) {Comportamentos\\\texttt{comportamentos.py}\\\texttt{habilidades.py}};
+  \draw[seta] (srv) -- node[right, font=\scriptsize]{\texttt{(see 12 ((b) 5.2 3))}} (prot);
+  \draw[seta] (prot) -- node[above, font=\scriptsize]{árvore} (msg);
+  \draw[seta] (msg) -- node[above, font=\scriptsize]{objetos} (mundo);
+  \draw[seta] (mundo) -- node[above, font=\scriptsize]{estado} (comp);
+  \draw[seta] (comp.north) -- ++(0,5mm) -| node[pos=0.25, above, font=\scriptsize]{comando do ciclo} (exe.south);
+\end{tikzpicture}}
+\caption{Arquitetura do sistema. Em cima, o compilador da RoboLang, que
+escreve no protocolo do servidor. Embaixo, o analisador do protocolo, que lê as
+mensagens do servidor e alimenta o modelo de mundo e os comportamentos.}
+\label{fig:arq}
+\end{figure*}
+
+\subsection{A linguagem RoboLang}
+Um programa RoboLang é uma sequência de comandos. Todo comando tem a forma
+\texttt{nome(argumentos)}, e a única estrutura de controle é o laço
+\texttt{repetir}. Comentários começam com \texttt{\#} ou \texttt{//}. A
+Listagem~\ref{lst:prog} mostra um programa de exemplo.
+
+\begin{lstlisting}[language=RoboLang, caption={Programa de exemplo em RoboLang.}, label={lst:prog}]
+# meu primeiro programa
+conectar(amarelo, 1)
+repetir 2 {
+    girar(amarelo, 1, 90)
+}
+atacar(amarelo, 1)
+\end{lstlisting}
+
+\subsection{Análise léxica}
+O analisador léxico (\texttt{lexico.py}) percorre o texto caractere a
+caractere e agrupa os caracteres nos tokens da Tabela~\ref{tab:tokens}.
+Espaços e comentários são descartados. Identificadores são comparados com a
+tabela de palavras reservadas, o que distingue \texttt{repetir} de um
+identificador comum. Cada token guarda linha e coluna, que são usadas nas
+mensagens de erro de todas as fases. O token especial \texttt{FIM} marca o
+final do arquivo e simplifica o analisador sintático.
+
+\begin{table}[!t]
+\centering
+\caption{Tokens da RoboLang}
+\label{tab:tokens}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Token} & \textbf{Padrão} & \textbf{Exemplo} \\
+\midrule
+\texttt{ID}            & \texttt{[a-zA-Z\_][a-zA-Z0-9\_]*} & \texttt{amarelo} \\
+\texttt{NUM}           & \texttt{-?[0-9]+(.[0-9]+)?}       & \texttt{1}, \texttt{-10}, \texttt{2.5} \\
+\texttt{REPETIR}       & palavra reservada                 & \texttt{repetir} \\
+\texttt{ABRE\_PAR}     & \texttt{(}                        & \\
+\texttt{FECHA\_PAR}    & \texttt{)}                        & \\
+\texttt{ABRE\_CHAVE}   & \texttt{\{}                       & \\
+\texttt{FECHA\_CHAVE}  & \texttt{\}}                       & \\
+\texttt{VIRGULA}       & \texttt{,}                        & \\
+\texttt{PONTO\_VIRGULA}& \texttt{;}                        & \\
+\texttt{FIM}           & fim do arquivo                    & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Para a linha 2 da Listagem~\ref{lst:prog}, o analisador produz a sequência a
+seguir (com a posição linha:coluna de cada token):
+
+\begin{lstlisting}
+ID('conectar') @2:1   ABRE_PAR('(') @2:9
+ID('amarelo') @2:10   VIRGULA(',') @2:17
+NUM(1) @2:19          FECHA_PAR(')') @2:20
+\end{lstlisting}
+
+\subsection{Análise sintática}
+A gramática da RoboLang, em EBNF, é:
+
+\begin{lstlisting}
+programa  ::= { comando } FIM
+comando   ::= chamada [ ';' ]
+            | 'repetir' NUM '{' { comando } '}'
+chamada   ::= ID '(' [ argumento { ',' argumento } ] ')'
+argumento ::= NUM | ID
+\end{lstlisting}
+
+O analisador sintático (\texttt{sintatico.py}) é do tipo \emph{descendente
+recursivo}~\cite{aho}: cada regra da gramática corresponde a um método de
+mesmo nome. Como \texttt{comando} pode conter \texttt{repetir}, que contém
+\texttt{comando}, os métodos se chamam recursivamente, o que permite laços
+aninhados. Para escolher a alternativa de \texttt{comando} basta olhar um
+token à frente, então a gramática é LL(1). O resultado é uma AST com nós
+\texttt{Chamada} e \texttt{Repetir}:
+
+\begin{lstlisting}
+Chamada(conectar, [amarelo, 1])
+Repetir(vezes=2, corpo=[
+    Chamada(girar, [amarelo, 1, 90]) ])
+Chamada(atacar, [amarelo, 1])
+\end{lstlisting}
+
+\subsection{Análise semântica}
+A análise semântica (\texttt{semantico.py}) percorre a AST na ordem de
+execução e usa uma \emph{tabela de símbolos} com os robôs já conectados e o
+seu papel (jogador ou goleiro). A assinatura de cada comando (parâmetros
+obrigatórios, opcionais e seus tipos) fica em uma tabela declarativa, então
+um comando novo é verificado automaticamente assim que sua assinatura é
+registrada. A Tabela~\ref{tab:sem} lista as verificações.
+
+\begin{table}[!t]
+\centering
+\caption{Verificações da análise semântica}
+\label{tab:sem}
+\footnotesize
+\begin{tabular}{@{}p{0.42\columnwidth}p{0.50\columnwidth}@{}}
+\toprule
+\textbf{Verificação} & \textbf{Exemplo de erro detectado} \\
+\midrule
+Comando existe           & \texttt{pular(amarelo, 1)} \\
+Número de argumentos     & \texttt{correr(amarelo)} \\
+Tipo de cada argumento   & \texttt{girar(amarelo, 1, abc)} \\
+Limites dos valores      & \texttt{chutar(amarelo, 1, 500)} \\
+Robô conectado antes do uso & \texttt{correr(amarelo, 2)} sem \texttt{conectar} \\
+Robô conectado uma só vez   & dois \texttt{conectar(amarelo, 1)} \\
+No máximo dois times        & um terceiro time \\
+Um goleiro por time         & dois \texttt{goleiro(azul, ...)} \\
+Só goleiro pode \texttt{defender} & \texttt{defender} em jogador comum \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Os erros das três fases de análise apontam a linha e a coluna do problema:
+
+\begin{lstlisting}
+Erro lexico (linha 2, coluna 20): caractere
+  inesperado '@'
+Erro sintatico (linha 3, coluna 1): esperava ')'
+  ou ',', encontrou fim do arquivo
+Erro semantico (linha 2, coluna 1): potencia de
+  'chutar' deve estar entre 0 e 100, recebeu 500
+\end{lstlisting}
+
+\subsection{Comandos da linguagem}
+A Tabela~\ref{tab:cmd} apresenta os comandos. Os comandos \emph{simples} são
+traduzidos diretamente para um comando do protocolo, enviado uma única vez. Os
+\emph{comportamentos} são executados a cada ciclo até o robô receber outro
+comportamento. Neste caso o executor decide o comando de cada ciclo a partir
+do modelo de mundo (Seção~\ref{sec:mundo}).
+
+\begin{table*}[!t]
+\centering
+\caption{Comandos da RoboLang e sua tradução}
+\label{tab:cmd}
+\scriptsize
+\begin{tabular}{@{}lllp{0.27\textwidth}@{}}
+\toprule
+\textbf{Comando} & \textbf{Tipo} & \textbf{Protocolo gerado} & \textbf{Descrição} \\
+\midrule
+\texttt{conectar(time, n)}            & conexão & \texttt{(init time (version 15))} & conecta o robô ao servidor \\
+\texttt{goleiro(time, n)}             & conexão & \texttt{(init time (version 15) (goalie))} & conecta o robô como goleiro \\
+\texttt{posicionar(time, n, x, y)}    & simples & \texttt{(move x y)} & teleporta antes do início; define a posição base \\
+\texttt{girar(time, n, graus)}        & simples & \texttt{(turn graus)} & gira o corpo, compensando a inércia \\
+\texttt{chutar(time, n, pot [, dir])} & simples & \texttt{(kick pot dir)} & chuta com potência e direção \\
+\texttt{correr(time, n [, pot])}      & comportamento & \texttt{(dash pot)} a cada ciclo & corre para a frente \\
+\texttt{parar(time, n)}               & comportamento & nenhum & interrompe o comportamento atual \\
+\texttt{seguir\_bola(time, n)}        & comportamento & \texttt{turn}/\texttt{dash} & intercepta a bola e para ao lado dela \\
+\texttt{atacar(time, n)}              & comportamento & \texttt{turn}/\texttt{dash}/\texttt{kick} & conduz a bola ao gol e chuta \\
+\texttt{defender(time, n)}            & comportamento & \texttt{dash}/\texttt{catch}/\texttt{kick}/\texttt{move} & goleiro: posiciona-se, agarra e repõe a bola \\
+\texttt{jogar(time, n)}               & comportamento & todos & jogador de time: passe, drible, chute, bolas paradas e posicionamento \\
+\texttt{ir\_para(time, n, x, y)}      & comportamento & \texttt{turn}/\texttt{dash} & vai até um ponto e fica de frente para a bola \\
+\texttt{marcar(time, n, camisa)}      & comportamento & \texttt{turn}/\texttt{dash} & marca um adversário, entre ele e o próprio gol \\
+\texttt{esperar(ciclos)}              & controle & nenhum & aguarda N ciclos de 100\,ms \\
+\texttt{aguardar\_inicio()}           & controle & nenhum & aguarda o \emph{kick off} \\
+\texttt{repetir N \{ ... \}}          & controle & contador e desvio & repete o bloco N vezes \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Geração de código intermediário}
+O gerador (\texttt{gerador.py}) percorre a AST e produz uma lista linear de
+instruções semelhante a uma linguagem de montagem (Tabela~\ref{tab:inter}).
+A tradução de cada comando para o protocolo é definida explicitamente no
+gerador. Por exemplo, \texttt{girar} é associado ao comando \texttt{turn} do
+servidor. O laço \texttt{repetir} é traduzido para um contador, um rótulo e
+uma instrução de decremento com desvio condicional:
+
+\begin{lstlisting}
+000  CONECTAR       amarelo 1 jogador
+001  CONTADOR       c0 2
+L0:
+003  ENVIAR         amarelo 1 (turn 90)
+004  DEC_PULA       c0 L0
+005  COMPORTAMENTO  amarelo 1 atacar
+\end{lstlisting}
+
+\begin{table}[!t]
+\centering
+\caption{Instruções do código intermediário}
+\label{tab:inter}
+\footnotesize
+\begin{tabular}{@{}lp{0.55\columnwidth}@{}}
+\toprule
+\textbf{Instrução} & \textbf{Significado} \\
+\midrule
+\texttt{CONECTAR t n tipo}        & envia \texttt{init} e registra o robô \\
+\texttt{ENVIAR t n cmd}           & envia um comando do protocolo uma vez \\
+\texttt{COMPORTAMENTO t n nome}   & ativa um comportamento por ciclo \\
+\texttt{ESPERAR n}                & deixa passar n ciclos \\
+\texttt{AGUARDAR\_INICIO}         & espera o \emph{kick off} \\
+\texttt{CONTADOR id n}            & cria o contador de um laço \\
+\texttt{ROTULO nome}              & marca o destino de um desvio \\
+\texttt{DEC\_PULA id rot}         & decrementa; se maior que zero, desvia \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Execução e comunicação}
+O executor (\texttt{executor.py}) interpreta o código intermediário como uma
+máquina virtual simples, com um contador de programa que avança a cada
+instrução e é alterado por \texttt{DEC\_PULA}. Cada robô possui o seu socket
+UDP. Para sincronizar com o servidor, o executor aguarda a mensagem
+\texttt{sense\_body}, que o servidor envia no início de todo ciclo, e só então
+decide o comando do robô. Assim ele nunca envia dois comandos principais no
+mesmo ciclo. Respostas de erro do servidor, como
+\texttt{(error illegal\_command\_form)}, são exibidas ao usuário sem
+interromper a execução.
+
+\subsection{Analisador do protocolo}
+O caminho de leitura repete as fases de um compilador para a linguagem das
+mensagens do servidor. A análise léxica (\texttt{protocolo.py}) usa os tokens
+da Tabela~\ref{tab:tokprot}, e a análise sintática, também descendente
+recursiva, segue a gramática:
+
+\begin{lstlisting}
+mensagem ::= lista FIM
+lista    ::= '(' { elemento } ')'
+elemento ::= lista | NOME | NUM | TEXTO
+\end{lstlisting}
+
+A recursão entre \texttt{lista} e \texttt{elemento} reconhece qualquer
+profundidade de aninhamento. A árvore resultante é representada por listas:
+
+\begin{lstlisting}
+(see 12 ((b) 5.2 3) ((g r) 40 10))
+  -> ['see', 12, [['b'], 5.2, 3],
+                 [['g', 'r'], 40, 10]]
+\end{lstlisting}
+
+\begin{table}[!t]
+\centering
+\caption{Tokens do protocolo do servidor}
+\label{tab:tokprot}
+\footnotesize
+\begin{tabular}{@{}llp{0.38\columnwidth}@{}}
+\toprule
+\textbf{Token} & \textbf{Padrão} & \textbf{Exemplo} \\
+\midrule
+\texttt{ABRE}  & \texttt{(}                  & \\
+\texttt{FECHA} & \texttt{)}                  & \\
+\texttt{NUM}   & inteiro, decimal ou expoente & \texttt{12}, \texttt{-27}, \texttt{1e-05} \\
+\texttt{TEXTO} & entre aspas                 & nome do time \\
+\texttt{NOME}  & demais sequências            & \texttt{see}, \texttt{goalie}, \texttt{play\_on} \\
+\texttt{FIM}   & fim da mensagem              & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Uma fase de interpretação (\texttt{mensagens.py}) dá significado à árvore,
+de forma análoga à análise semântica: ela identifica o tipo da mensagem e o
+papel de cada valor, conforme a Tabela~\ref{tab:msg}. Em um objeto visto, por
+exemplo, a quantidade de números determina o seu significado: dois números
+são distância e direção; quatro números acrescentam a variação de cada um.
+
+\begin{table}[!t]
+\centering
+\caption{Mensagens interpretadas}
+\label{tab:msg}
+\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Mensagem} & \textbf{Objeto} & \textbf{Conteúdo principal} \\
+\midrule
+\texttt{init}         & \texttt{Init}        & lado, camisa, modo \\
+\texttt{see}          & \texttt{Visao}       & bola, jogadores, marcos \\
+\texttt{sense\_body}  & \texttt{Corpo}       & fôlego, velocidade, pescoço \\
+\texttt{hear}         & \texttt{Audicao}     & juiz, colegas, técnico \\
+\texttt{server\_param}& \texttt{Parametros}  & regras da simulação \\
+\texttt{player\_type} & \texttt{TipoJogador} & atributos físicos \\
+\texttt{error}/\texttt{warning} & \texttt{Erro}/\texttt{Aviso} & motivo \\
+\texttt{ok}, \texttt{score}, \texttt{think} & \texttt{Ok}, \texttt{Placar}, \texttt{Pensar} & respostas \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Modelo de mundo e comportamentos}\label{sec:mundo}
+O servidor informa apenas a distância $d$ e a direção $\varphi$ dos objetos,
+relativas à cabeça do robô. O módulo \texttt{mundo.py} calcula a pose do
+robô a partir dos 55 marcos fixos do campo (bandeiras e gols), cujas posições
+reais $F$ são conhecidas. Para cada par de marcos $i,j$ vistos, com vetores
+relativos $v_i = d_i(\cos\varphi_i, \sin\varphi_i)$, a orientação da cabeça é
+\begin{equation}
+\theta_{ij} = \angle(F_j - F_i) - \angle(v_j - v_i),
+\end{equation}
+e $\theta$ é a média circular ponderada dos $\theta_{ij}$. A posição é a
+média ponderada das estimativas de cada marco:
+\begin{equation}
+p = \frac{\sum_i w_i \left(F_i - R(\theta)\,v_i\right)}{\sum_i w_i},
+\qquad w_i = \frac{1}{d_i^2},
+\end{equation}
+em que $R(\theta)$ é a matriz de rotação. O peso $1/d_i^2$ reduz a influência
+de marcos distantes, cujas distâncias o servidor arredonda mais.
+
+A velocidade da bola é obtida da variação de distância $\Delta d$ e de
+direção $\Delta\varphi$ informadas pelo servidor:
+\begin{equation}
+v_{\text{bola}} = \Delta d\, e + \Delta\varphi\, \tfrac{\pi}{180}\, d\, e_{\perp} + v_{\text{robô}},
+\end{equation}
+em que $e$ é o vetor unitário na direção da bola. Entre duas visões, a bola é
+projetada com o decaimento $\delta = 0{,}94$ do servidor:
+$p(t) = p_0 + v_0 (1-\delta^t)/(1-\delta)$. Com isso o robô corre para o
+ponto em que vai alcançar a bola, e não para onde ela está.
+
+O módulo \texttt{habilidades.py} implementa as ações básicas (ir até um
+ponto, interceptar, chutar, conduzir e mover o pescoço). Para um passe de
+distância $d$ que deve chegar com velocidade $v_f$, a velocidade inicial é
+$v_0 = d(1-\delta) + v_f$. A potência do chute é calculada a partir da
+eficiência do chute, que diminui com o ângulo e a distância entre a bola e o
+pé. O módulo \texttt{comportamentos.py} combina essas habilidades. Cada
+robô decide apenas com o que ele próprio percebe, como exigem as regras da
+competição.
+
+\subsection{Procedimento de testes}
+Os testes usaram o \texttt{rcssserver} versão 19 sem interface gráfica,
+controlado pelo \emph{treinador} do servidor (\emph{offline coach}, porta
+6001). O treinador permite posicionar jogadores e a bola, iniciar a partida e
+consultar a posição real de todos os objetos. Essa posição real foi usada como
+referência para medir os erros do modelo de mundo.
+
+% =====================================================================
+\section{Resultados}\label{sec:result}
+
+A Tabela~\ref{tab:result} resume os resultados.
+
+\begin{table}[!t]
+\centering
+\caption{Resultados dos testes com o servidor}
+\label{tab:result}
+\footnotesize
+\begin{tabular}{@{}p{0.58\columnwidth}p{0.34\columnwidth}@{}}
+\toprule
+\textbf{Teste} & \textbf{Resultado} \\
+\midrule
+Mensagens reais reconhecidas pelo analisador do protocolo (70 mensagens de 5 tipos)
+  & 100\,\% (nenhuma desconhecida) \\
+Mensagens malformadas rejeitadas com posição do erro (4 casos)
+  & 4 de 4 \\
+Erro de posição na localização (24 amostras, dois lados do campo)
+  & médio 0{,}07\,m; máximo 0{,}20\,m \\
+Erro de orientação na localização
+  & médio 0{,}3$^\circ$; máximo 0{,}8$^\circ$ \\
+Erro da velocidade estimada da bola
+  & cerca de 0{,}05\,m/ciclo \\
+Ciclos perdidos com 22 robôs (11 contra 11)
+  & nenhum \\
+Partida de 2 minutos, 5 contra 5, com \texttt{jogar}
+  & 1 gol, defesa do goleiro, escanteio, nenhuma falta e nenhum erro de execução \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+O analisador do protocolo reconheceu todas as mensagens recebidas em uma
+conexão real: \texttt{init}, \texttt{server\_param}, \texttt{player\_param},
+18 mensagens \texttt{player\_type}, \texttt{sense\_body} e \texttt{see}.
+Mensagens com parênteses não fechados, texto sem aspas de fechamento, conteúdo
+após o fim da lista ou ausência do parêntese inicial foram rejeitadas, e o
+erro indicou a posição.
+
+Na localização, os robôs foram colocados pelo treinador em 12 posições e
+orientações aleatórias, com um robô de cada time. A estimativa de posição
+própria durante a corrida, feita entre duas visões a partir da velocidade do
+\texttt{sense\_body}, manteve erro de poucos centímetros.
+
+Os testes de partida também revelaram problemas, que foram corrigidos
+durante o desenvolvimento. Um exemplo é a atualização do ângulo do pescoço:
+quando uma visão chegava no mesmo ciclo de um comando \texttt{turn\_neck}
+ainda não executado pelo servidor, o modelo de mundo calculava a orientação do
+corpo com o pescoço já girado, gerando oscilações de $\pm40^\circ$. A
+solução foi registrar os comandos pendentes de cada ciclo e aplicá-los somente
+depois de processar a visão. Outro exemplo é a regra que proíbe o cobrador de
+uma bola parada de tocar a bola duas vezes seguidas. Ela foi incorporada ao
+modelo de mundo, e as faltas desse tipo deixaram de ocorrer.
+
+Como limitação, o time ainda executa poucos passes em relação a dribles e
+chutões, e todos os robôs rodam em um único processo, embora cada um decida
+apenas com a sua própria percepção.
+
+% =====================================================================
+\section{Conclusão}\label{sec:concl}
+
+Este trabalho apresentou a RoboLang e o seu compilador, que aplicam as fases
+clássicas de construção de compiladores ao controle de jogadores do RoboCup
+Soccer Simulation 2D. O compilador traduz programas simples para o protocolo
+do servidor. As análises léxica, sintática e semântica detectam erros antes da
+execução e indicam a linha e a coluna de cada erro. No sentido inverso, uma
+gramática livre de contexto para as mensagens do servidor substituiu o uso de
+expressões regulares e permitiu extrair todas as informações sensoriais. Essas
+informações alimentam um modelo de mundo preciso, com localização de erro
+médio de 7\,cm.
+
+Os resultados mostram que a separação em camadas (linguagem, protocolo,
+modelo de mundo e comportamentos) torna o sistema fácil de estender: um novo
+comando simples exige apenas registrar a sua assinatura na análise semântica e
+a sua tradução no gerador.
+
+Como trabalhos futuros, propõem-se:
+\begin{itemize}
+  \item estender a linguagem com variáveis, expressões e estruturas
+        condicionais (\texttt{se}/\texttt{senao}, \texttt{enquanto}), para que
+        os programas usem diretamente as informações lidas do servidor;
+  \item executar cada jogador em um processo separado, conforme as regras
+        oficiais da competição;
+  \item usar aprendizado por reforço para as decisões de alto nível, como
+        escolher entre passar, driblar ou chutar, a partir do cenário de
+        \emph{keepaway}~\cite{stone2005}, mantendo as habilidades
+        desenvolvidas como espaço de ações.
+\end{itemize}
+
+% =====================================================================
+\begin{thebibliography}{00}
+
+\bibitem{noda1998}
+I.~Noda, H.~Matsubara, K.~Hiraki, and I.~Frank, ``Soccer Server: a tool for
+research on multiagent systems,'' \emph{Applied Artificial Intelligence},
+vol.~12, no.~2--3, pp.~233--250, 1998.
+
+\bibitem{manual}
+The RoboCup Soccer Simulator Maintenance Committee, \emph{The RoboCup Soccer
+Simulator Users Manual}. [Online]. Disponível em:
+\url{https://rcsoccersim.readthedocs.io}
+
+\bibitem{aho}
+A.~V. Aho, M.~S. Lam, R.~Sethi, and J.~D. Ullman, \emph{Compilers:
+Principles, Techniques, and Tools}, 2nd~ed. Boston, MA, USA: Addison-Wesley,
+2006.
+
+\bibitem{mccarthy}
+J.~McCarthy, ``Recursive functions of symbolic expressions and their
+computation by machine, Part~I,'' \emph{Communications of the ACM}, vol.~3,
+no.~4, pp.~184--195, 1960.
+
+\bibitem{helios}
+H.~Akiyama and T.~Nakashima, ``HELIOS Base: an open source package for the
+RoboCup Soccer 2D Simulation,'' in \emph{RoboCup 2013: Robot World Cup XVII},
+LNCS, vol.~8371. Berlin, Germany: Springer, 2014, pp.~528--535.
+
+\bibitem{stone2005}
+P.~Stone, R.~S. Sutton, and G.~Kuhlmann, ``Reinforcement learning for
+RoboCup soccer keepaway,'' \emph{Adaptive Behavior}, vol.~13, no.~3,
+pp.~165--188, 2005.
+
+\end{thebibliography}
+
+\end{document}

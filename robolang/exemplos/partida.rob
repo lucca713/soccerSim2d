@@ -1,0 +1,19 @@
+# Partida: cada time tem um goleiro que defende e um atacante.
+
+goleiro(amarelo, 1)
+conectar(amarelo, 2)
+goleiro(azul, 1)
+conectar(azul, 2)
+
+# x negativo = campo do proprio time (vale para os dois lados)
+posicionar(amarelo, 1, -50, 0)
+posicionar(amarelo, 2, -10, 5)
+posicionar(azul, 1, -50, 0)
+posicionar(azul, 2, -10, -5)
+
+aguardar_inicio()
+
+defender(amarelo, 1)
+defender(azul, 1)
+atacar(amarelo, 2)
+atacar(azul, 2)
